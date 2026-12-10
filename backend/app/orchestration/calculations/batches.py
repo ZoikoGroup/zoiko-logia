@@ -122,8 +122,11 @@ def calculate_numbered_batch(question):
             a,l,stock = value('current assets'),value('current liabilities'),value('inventory')
             if any(v is None for v in (a,l,stock)) or l<=0:
                 return None
-            add('current ratio',a/l,'ratio'); add('quick ratio',(a-stock)/l,'ratio')
-            steps += [f'{prefix}: Current ratio = {a} ÷ {l} = {a/l}', f'{prefix}: Quick ratio = ({a} − {stock}) ÷ {l} = {(a-stock)/l}']
+            # Prepaid expenses, when given, are not quick assets either.
+            prepaid = value('prepaid expenses?|prepayments') or Decimal(0)
+            less = f'{stock} − {prepaid}' if prepaid else f'{stock}'
+            add('current ratio',a/l,'ratio'); add('quick ratio',(a-stock-prepaid)/l,'ratio')
+            steps += [f'{prefix}: Current ratio = {a} ÷ {l} = {a/l}', f'{prefix}: Quick ratio = ({a} − {less}) ÷ {l} = {(a-stock-prepaid)/l}']
             formulas.append('current_and_quick_ratio')
         elif re.search(r'markup.*margin',q,re.I):
             cost,price=value('cost'),value('selling price')
