@@ -55,7 +55,7 @@ from app.orchestration.professional_boundary import (
 )
 from app.orchestration.professional_boundary import (
     CAPABILITY_BOUNDARY_ANSWER, FALSE_APPROVAL_REFUSAL, REVOKED_ACCESS_REFUSAL, asks_for_answer_guarantee,
-    requests_false_approval, requests_revoked_content,
+    requests_false_approval, requests_revoked_content, PLATFORM_ANSWER, asks_about_platform,
 )
 from app.orchestration.series_summary import ground_series_summary
 from app.orchestration.retrieve import build_source_bundle
@@ -2662,13 +2662,18 @@ async def ask_kriton(
         return await finish(response)
     # What Kriton's checks are and are not, never turned away as off-topic
     # (QA case L06, P0).
-    if asks_for_answer_guarantee(request.query) and not request.document_ids:
+    # What ZoikoLogia is, never answered from unrelated indexed documents
+    # (platform bugs list, Bug 5).
+    fixed_answer = (CAPABILITY_BOUNDARY_ANSWER if asks_for_answer_guarantee(request.query) and not request.document_ids
+                    else PLATFORM_ANSWER if asks_about_platform(request.query, has_documents=bool(request.document_ids))
+                    else None)
+    if fixed_answer:
         response = AskKritonResponse(
             query_id=query_id, correlation_id=correlation_id,
             outcome="answered", route=ROUTE_LLM,
             safety=SafetyState(risk_level="LOW", policy_state="allowed"),
             confidence_state=CONF_SUFFICIENT, source_bundle=None,
-            answer=ComposedAnswer(text=CAPABILITY_BOUNDARY_ANSWER),
+            answer=ComposedAnswer(text=fixed_answer),
             audit_reference=AuditReference(audit_chain_id=audit_chain_id),
         )
         return await finish(response)
