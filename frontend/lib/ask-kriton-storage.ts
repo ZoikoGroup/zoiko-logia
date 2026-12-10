@@ -43,6 +43,10 @@ export type Conversation = {
   documentIds?: string[];
   /** The project (engagement) this chat belongs to; absent for "No project". */
   engagementId?: string;
+  /** The signed-in user who had this chat. Only their own chats are saved to
+   *  their account on the server; chats from before this existed stay in
+   *  this browser only. */
+  ownerId?: string;
 };
 
 const CONVERSATIONS_KEY = "kriton_conversations_v3";
