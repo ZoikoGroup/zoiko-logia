@@ -185,6 +185,11 @@ export function StatementsPanel() {
             </details>
             {error && <p role="alert" className="text-[11px] text-bad">{error}</p>}
             <Btn type="submit" variant="primary" busy={busy} disabled={!tbId}>Assemble</Btn>
+            {/* Disabled without saying why read as broken (platform bugs list,
+                Bug 9, Dec 2026): the trial balance is what it waits for. */}
+            {!tbId && <p className="text-[11px] text-muted">{approved.length
+              ? "Choose an approved trial balance above to assemble."
+              : "No approved trial balance yet. Upload one in the Trial balance intake tab and approve its snapshot first."}</p>}
           </form>
         </Panel>
         <Panel title="Report packages" subtitle="A change after a sign-off makes a new version">
