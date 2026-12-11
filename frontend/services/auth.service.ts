@@ -393,11 +393,19 @@ export async function resetPassword(email: string): Promise<void> {
     redirectTo: `${window.location.origin}/auth/reset-password`,
   });
   if (error) {
-    // Supabase's built-in mailer allows only a few emails an hour for the
-    // whole project; say so instead of a generic failure.
-    if (error.status === 429 || /rate limit|security purposes/i.test(error.message)) {
+    // Supabase makes one address wait about a minute between reset emails
+    // ("For security purposes, you can only request this after 42 seconds").
+    // That was shown as "Too many reset emails have been sent recently" even
+    // when none had arrived (platform bugs list, Bug 1, Dec 2026).
+    const wait = /after (\d+) seconds?/i.exec(error.message);
+    if (wait || /security purposes/i.test(error.message)) {
+      const seconds = wait ? `${wait[1]} seconds` : "a minute";
+      throw new AuthError(`Please wait ${seconds} before requesting another reset link.`);
+    }
+    // The project-wide hourly email limit.
+    if (error.status === 429 || /rate limit/i.test(error.message)) {
       throw new AuthError(
-        "Too many reset emails have been sent recently. Please wait a few minutes and try again, or use the last reset link you received.",
+        "Reset emails are busy right now. Please try again in a few minutes, or use the last reset link you received.",
       );
     }
     throw new AuthError("Could not send a reset link. Please try again.");

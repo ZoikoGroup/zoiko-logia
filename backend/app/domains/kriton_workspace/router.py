@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +31,7 @@ from app.domains.kriton_workspace.documents import (
     list_documents,
 )
 from app.core.config import get_settings
+from app.domains.kriton_workspace import chats
 from app.domains.kriton_workspace.artifacts import artifact_absolute_path, artifact_bytes, get_generated_artifact
 
 router = APIRouter(prefix="/kriton-workspace", tags=["kriton_workspace"])
@@ -227,6 +228,42 @@ async def download_artifact(
     if not path.is_file():
         raise HTTPException(status_code=410, detail="Generated document file is unavailable")
     return FileResponse(path, media_type=artifact.mime_type, filename=artifact.filename)
+
+
+@router.get("/chats")
+async def get_chats(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[dict]:
+    """The signed-in user's Ask Kriton chats, most recently used first."""
+    return await chats.list_chats(db, current_user.id)
+
+
+@router.put("/chats/{conversation_id}")
+async def put_chat(
+    conversation_id: str,
+    chat: dict = Body(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    if not conversation_id or len(conversation_id) > 200:
+        raise HTTPException(status_code=400, detail="Invalid chat id")
+    try:
+        stored = await chats.save_chat(db, tenant_id=current_user.tenant_id, user_id=current_user.id,
+                                       conversation_id=conversation_id, chat=chat)
+    except chats.ChatTooLarge as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    return {"stored": stored}
+
+
+@router.delete("/chats/{conversation_id}", status_code=204)
+async def remove_chat(
+    conversation_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    await chats.delete_chat(db, current_user.id, conversation_id)
+    return Response(status_code=204)
 
 
 @router.get("/saved-answers", response_model=list[SavedAnswerPublic])

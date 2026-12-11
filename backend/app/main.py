@@ -76,6 +76,7 @@ _TENANT_SCOPED_TABLES = (
     "sources", "source_versions", "workspace_documents", "workspace_document_chunks", "workspace_artifacts",
     "workspace_conversation_documents",
     "conversation_turns",
+    "kriton_chats",
 )
 
 # RLS predicate per tenant-scoped table. Not a strict tenant_id equality:
@@ -96,6 +97,11 @@ _TENANT_SCOPED_TABLES = (
 # guarantee explicit so it survives the OR clause.
 _HAS_TENANT_CONTEXT = "current_setting('app.tenant_id', true) IS NOT NULL AND current_setting('app.tenant_id', true) != ''"
 _TENANT_POLICY_USING = {
+    # A saved chat is its owner's only, like conversation_turns.
+    "kriton_chats": (
+        f"({_HAS_TENANT_CONTEXT} AND tenant_id = current_setting('app.tenant_id', true) "
+        "AND user_id = current_setting('app.user_id', true))"
+    ),
     "conversation_turns": (
         f"({_HAS_TENANT_CONTEXT} AND tenant_id = current_setting('app.tenant_id', true) "
         "AND user_id = current_setting('app.user_id', true))"

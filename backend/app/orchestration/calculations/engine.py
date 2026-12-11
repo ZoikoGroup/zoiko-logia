@@ -58,7 +58,10 @@ _ALIASES: dict[str, tuple[str, ...]] = {
     "new_value": ("new value", "current value", "ending value", "to"),
     "current_assets": ("current assets",),
     "inventory": ("inventory", "stock"),
+    # Not quick assets: the quick ratio left them in (1.50:1 for 1.38:1).
+    "prepaid_expenses": ("prepaid expenses", "prepaid expense", "prepayments", "prepaids"),
     "current_liabilities": ("current liabilities",),
+    "net_income": ("net income", "net profit", "net earnings", "profit after tax", "profit for the year"),
     "total_liabilities": ("total liabilities", "liabilities", "debt"),
     "equity": ("shareholders equity", "shareholders' equity", "equity"),
     "total_assets": ("total assets",),
@@ -1829,21 +1832,62 @@ def _calculate_from_query(query: str) -> CalculationResult:
         assets = _input(q, "current_assets")
         liabilities = _input(q, "current_liabilities")
         inventory = _input(q, "inventory")
-        quick = bool(re.search(r"\b(quick|acid[- ]test) ratio\b", q, re.I))
-        inputs = [item for item in (assets, liabilities, inventory) if item]
+        prepaid = _input(q, "prepaid_expenses")
+        quick = bool(re.search(r"\b(quick|acid[- ]test) ratios?\b", q, re.I))
+        # "the current ratio and the quick ratio" / "current and quick ratios":
+        # both asked, and only the quick ratio was answered.
+        current = not quick or bool(re.search(r"\bcurrent\s+(?:ratio\b|and\s+(?:the\s+)?(?:quick|acid[- ]test))", q, re.I))
+        formulas = (["current_ratio"] if current else []) + (["quick_ratio"] if quick else [])
+        inputs = [item for item in (assets, liabilities, inventory, prepaid) if item]
         missing = [name for name, item in (("current_assets", assets), ("current_liabilities", liabilities)) if not item]
         if quick and not inventory:
             missing.append("inventory")
         if missing:
-            return _clarify("quick_ratio" if quick else "current_ratio", inputs, missing)
+            return _clarify(formulas[-1], inputs, missing)
         if liabilities.value == 0:
-            return _undefined("quick_ratio" if quick else "current_ratio", inputs, "The ratio is undefined because current liabilities are zero.")
-        numerator = assets.value - inventory.value if quick else assets.value
-        value = numerator / liabilities.value
-        label = "Quick ratio" if quick else "Current ratio"
-        return _success(["quick_ratio" if quick else "current_ratio"], inputs, [
-            CalculationOutput(name=label.lower().replace(" ", "_"), value=value, display_value=_ratio(value), kind="ratio")
-        ], [f"{label} = {numerator:f} ÷ {liabilities.value:f} = {_ratio(value)}"])
+            return _undefined(formulas[-1], inputs, "The ratio is undefined because current liabilities are zero.")
+        outputs, steps = [], []
+        if current:
+            value = assets.value / liabilities.value
+            outputs.append(CalculationOutput(name="current_ratio", value=value, display_value=_ratio(value), kind="ratio"))
+            steps.append(f"Current ratio = {assets.value:f} ÷ {liabilities.value:f} = {_ratio(value)}")
+        if quick:
+            # Quick assets exclude inventory and, when given, prepaid expenses.
+            deducted = inventory.value + (prepaid.value if prepaid else 0)
+            numerator = assets.value - deducted
+            value = numerator / liabilities.value
+            less = f"{inventory.value:f}" + (f" − {prepaid.value:f}" if prepaid else "")
+            outputs.append(CalculationOutput(name="quick_ratio", value=value, display_value=_ratio(value), kind="ratio"))
+            steps.append(f"Quick ratio = ({assets.value:f} − {less}) ÷ {liabilities.value:f} = {_ratio(value)}")
+        return _success(formulas, inputs, outputs, steps)
+
+    if re.search(r"\b(?:roa|roe|return\s+on\s+(?:total\s+)?assets|return\s+on\s+(?:(?:shareholders'?|stockholders'?)\s+)?equity)\b", q, re.I):
+        # "Calculate ROA and ROE" was drawn as a pie of the three figures,
+        # and a two-ratio request came back with an empty result table.
+        income = _input(q, "net_income")
+        total_assets = _input(q, "total_assets")
+        equity = _input(q, "equity")
+        roa = bool(re.search(r"\b(?:roa|return\s+on\s+(?:total\s+)?assets)\b", q, re.I))
+        roe = bool(re.search(r"\b(?:roe|return\s+on\s+(?:(?:shareholders'?|stockholders'?)\s+)?equity)\b", q, re.I))
+        formulas = (["return_on_assets"] if roa else []) + (["return_on_equity"] if roe else [])
+        inputs = [item for item in (income, total_assets, equity) if item]
+        missing = [name for name, item, wanted in (("net_income", income, True), ("total_assets", total_assets, roa),
+                                                   ("equity", equity, roe)) if wanted and not item]
+        if missing:
+            return _clarify(formulas[-1], inputs, missing)
+        if not _same_currency(inputs, q):
+            return CalculationResult(matched=True, status="clarification_required", error_code="CURRENCY_MISMATCH", message=_CURRENCY_MISMATCH_MESSAGE)
+        outputs, steps = [], []
+        for wanted, name, label, base in ((roa, "return_on_assets", "Return on assets", total_assets),
+                                          (roe, "return_on_equity", "Return on equity", equity)):
+            if not wanted:
+                continue
+            if base.value == 0:
+                return _undefined(name, inputs, f"{label} is undefined because {base.name.replace('_', ' ')} is zero.")
+            value = income.value / base.value * 100
+            outputs.append(CalculationOutput(name=name, value=value, display_value=_percent(value), kind="percentage"))
+            steps.append(f"{label} = {income.value:f} ÷ {base.value:f} × 100 = {_percent(value)}")
+        return _success(formulas, inputs, outputs, steps)
 
     if re.search(r"\bdebt[- ]to[- ]equity\b", q, re.I):
         liabilities = _input(q, "total_liabilities")

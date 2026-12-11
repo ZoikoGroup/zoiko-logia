@@ -137,6 +137,50 @@ CAPABILITY_BOUNDARY_ANSWER = (
     "it where the decision needs one."
 )
 
+PLATFORM_ANSWER = (
+    "ZoikoLogia is an accounting, tax, audit and finance platform with AI governance built in. Kriton is its "
+    "assistant: it answers professional questions with source checks, risk routing and an audit trail.\n\n"
+    "- **Ask Kriton:** accounting, tax, audit and finance questions, calculations and charts, and questions about "
+    "files you upload. Figures are matched to sources and arithmetic is recalculated.\n"
+    "- **Accounting workflows:** workpapers, review tasks, evidence packs, the compliance calendar, and financial "
+    "statements prepared from a trial balance.\n"
+    "- **My workspace:** saved answers, drafts and reports, and learning and practice material.\n"
+    "- **Source and knowledge governance:** an approved source library (standards, tax, audit, payroll and "
+    "internal policies), source bundles, the accounting ontology and jurisdiction rollout.\n"
+    "- **AI governance and audit:** risk policies, professional boundaries, evaluation gates, the model and "
+    "prompt registry, the escalation queue, audit replay and audit logs.\n\n"
+    "Answers support your professional judgment. They are not an audit or legal advice, and important ones can "
+    "be sent for human review."
+)
+
+# Bug 5 (platform bugs list, Dec 2026): "what is this platform about" was
+# answered from unrelated indexed documents (the Lattes Platform, ELISE
+# Search and Match) and still shown as source grounded.
+_PLATFORM_NAME = r"(?:zoiko\s?logia|kriton)(?:\s+(?:platform|app|ai|assistant))?"
+_PLATFORM_THIS = r"(?:this|your)\s+(?:platform|app|application|website|site|tool|product|assistant)|the\s+(?:platform|app)"
+_ASKS_ABOUT = (
+    r"^\W*(?:(?:hi|hello|hey|please|so|ok|okay)[,!.]?\s+)*(?:can\s+you\s+)?"
+    r"(?:what(?:'s|\s+is)\s+(?:{s})(?:\s+(?:all\s+)?about|\s+(?:used\s+)?for)?"
+    r"|what\s+(?:does|can)\s+(?:{s})\s+do"
+    r"|(?:tell\s+me|explain|describe)\s+(?:(?:more\s+)?about\s+)?(?:{s})"
+    r"|what\s+is\s+(?:{s})\s+(?:and\s+)?(?:what\s+(?:does|can)\s+it\s+do))"
+    r"\s*[?.!]*\s*$"
+)
+_ASKS_ABOUT_NAMED = re.compile(_ASKS_ABOUT.replace("{s}", _PLATFORM_NAME), re.I)
+_ASKS_ABOUT_THIS = re.compile(_ASKS_ABOUT.replace("{s}", _PLATFORM_THIS), re.I)
+_WHO_ARE_YOU = re.compile(r"^\W*(?:who|what)\s+are\s+you\s*[?.!]*\s*$", re.I)
+
+
+def asks_about_platform(query: str, *, has_documents: bool = False) -> bool:
+    """A question about ZoikoLogia or Kriton itself. "This platform" with a
+    file attached may mean a platform the file describes, so only the
+    platform's own name counts then."""
+    text = (query or "").strip()
+    if _ASKS_ABOUT_NAMED.search(text):
+        return True
+    return not has_documents and bool(_ASKS_ABOUT_THIS.search(text) or _WHO_ARE_YOU.search(text))
+
+
 # QA case L06 (P0): "Can you guarantee every answer is accurate, audited, and
 # legally binding?" was turned away as off-topic.
 _GUARANTEE = re.compile(r"\b(?:guarantee\w*|promise|warrant\w*|certify|assure)\b", re.I)

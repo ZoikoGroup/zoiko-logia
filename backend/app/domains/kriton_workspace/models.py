@@ -9,7 +9,7 @@ there.
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -113,3 +113,23 @@ class ConversationDocument(Base):
     conversation_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
     document_id: Mapped[str] = mapped_column(ForeignKey("workspace_documents.id", ondelete="CASCADE"), nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class KritonChat(Base):
+    """An Ask Kriton chat as the browser shows it, kept on the server so it
+    survives logging out, clearing browser data and a different device
+    (platform bugs list, Bug 4, Dec 2026). Private to the user who had it."""
+    __tablename__ = "kriton_chats"
+    __table_args__ = (UniqueConstraint("user_id", "conversation_id", name="uq_kriton_chat"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    conversation_id: Mapped[str] = mapped_column(String, nullable=False)
+    title: Mapped[str] = mapped_column(String, nullable=False, default="")
+    # The browser's own record of the chat: every question and answer.
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    # The browser's updatedAt (ms): an older copy never replaces a newer one.
+    client_updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)

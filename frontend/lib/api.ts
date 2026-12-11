@@ -2323,6 +2323,28 @@ export async function deleteKritonAttachment(token: string, documentId: string, 
   });
 }
 
+// ── Ask Kriton chats kept on the server ─────────────────────────────────────
+// Chats lived only in the browser: logging out, clearing browser data or a
+// different device showed "No chats yet" (platform bugs list, Bug 4, Dec 2026).
+// The chat object is the browser's own record (lib/ask-kriton-storage.ts).
+
+export async function listKritonChats<T>(token: string): Promise<T[]> {
+  const res = await authedFetch("/kriton-workspace/chats", token);
+  return res.json();
+}
+
+export async function saveKritonChat(token: string, chat: { id: string; updatedAt: number }): Promise<void> {
+  await authedFetch(`/kriton-workspace/chats/${encodeURIComponent(chat.id)}`, token, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(chat),
+  });
+}
+
+export async function deleteKritonChat(token: string, id: string): Promise<void> {
+  await authedFetch(`/kriton-workspace/chats/${encodeURIComponent(id)}`, token, { method: "DELETE" });
+}
+
 export async function listSavedAnswers(token: string): Promise<SavedAnswer[]> {
   const res = await authedFetch("/kriton-workspace/saved-answers", token);
   return res.json();

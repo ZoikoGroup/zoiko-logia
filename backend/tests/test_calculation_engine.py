@@ -56,6 +56,39 @@ def test_quick_ratio():
     assert result.outputs[0].value == Decimal("300000") / Decimal("210000")
 
 
+
+def test_current_and_quick_ratio_asked_together_are_both_answered():
+    result = calculate_from_query(
+        "Calculate the current ratio and the quick ratio. Current assets are £150,000, "
+        "inventory is £40,000 and current liabilities are £80,000."
+    )
+    assert result.status == "success"
+    assert [o.name for o in result.outputs] == ["current_ratio", "quick_ratio"]
+    assert [o.display_value for o in result.outputs] == ["1.88:1", "1.38:1"]
+
+
+def test_quick_ratio_excludes_prepaid_expenses():
+    result = calculate_from_query(
+        "Calculate the quick ratio. Current assets £120,000, inventory £30,000, "
+        "prepaid expenses £7,200, current liabilities £60,000."
+    )
+    assert result.status == "success"
+    assert [o.display_value for o in result.outputs] == ["1.38:1"]
+
+
+def test_roa_and_roe_are_calculated_together():
+    result = calculate_from_query(
+        "Net income is $45,000, total assets are $500,000 and shareholders' equity is $300,000. Calculate ROA and ROE."
+    )
+    assert result.status == "success"
+    assert result.formula_ids == ["return_on_assets", "return_on_equity"]
+    assert [o.display_value for o in result.outputs] == ["9.00%", "15.00%"]
+
+
+def test_roe_alone_asks_for_missing_equity():
+    result = calculate_from_query("Net profit is £60,000. Calculate return on equity.")
+    assert result.status == "clarification_required"
+
 def test_debt_to_equity_zero_equity_is_undefined():
     result = calculate_from_query(
         "Total liabilities are £780,000 and equity is £0. Calculate debt-to-equity ratio."

@@ -166,11 +166,12 @@ export default function WorkpapersPage() {
           <div className="min-w-0 space-y-4">
             <Panel title="Workpaper register" subtitle="Accounting working papers, their evidence and review assignments">
               {/* The selects keep a minimum width: "Reviewer (choose later)" showed as
-                  "Reviewer (chc" (bugs list, 10 Nov 2026). */}
-              <form onSubmit={handleCreate} className="mb-3 grid gap-2 rounded-lg border border-dashed border-line bg-soft/50 p-2.5 md:grid-cols-[2fr_1fr_minmax(9rem,1.4fr)_minmax(10rem,1.4fr)_auto]">
+                  "Reviewer (chc" (bugs list, 10 Nov 2026), and the period
+                  box showed "Period, e" (platform bugs list, Dec 2026). */}
+              <form onSubmit={handleCreate} className="mb-3 grid gap-2 rounded-lg border border-dashed border-line bg-soft/50 p-2.5 md:grid-cols-[2fr_minmax(8.5rem,1fr)_minmax(9rem,1.4fr)_minmax(10rem,1.4fr)_auto]">
                 <input ref={titleInput} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="New workpaper title, e.g. Revenue recognition FY26"
                   aria-label="Workpaper title" className={inputClass} />
-                <input value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} placeholder="Period, e.g. FY2026"
+                <input value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} placeholder="Period (FY2026)"
                   aria-label="Period" className={inputClass} />
                 <select value={form.engagement_id} onChange={(e) => setForm({ ...form, engagement_id: e.target.value })} aria-label="Client job" className={inputClass}>
                   <option value="">No client job</option>

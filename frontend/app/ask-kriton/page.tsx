@@ -2,7 +2,7 @@
 
 import "./kriton-reference.css";
 
-import { memo, useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -36,6 +36,9 @@ import {
   getAuthToken,
   getMySettings,
   listKritonAttachments,
+  listKritonChats,
+  saveKritonChat,
+  deleteKritonChat,
   listEngagements,
   createEngagement,
   ApiError,
@@ -66,6 +69,8 @@ import {
   chatIdFromUrl,
   chatUrl,
   loadConversations,
+  loadFullConversations,
+  mergeConversations,
   persistConversations,
   sortConversations,
   type Conversation,
@@ -797,6 +802,52 @@ export default function AskKritonPage() {
     if (typeof window === "undefined") return null;
     return chatIdFromUrl(window.location.search, loadConversations());
   });
+  // The full copy of every chat (IndexedDB) replaces the quick one a moment
+  // after load: a ten-question chat had reopened with only its first
+  // question (19 Nov 2026). Merged, so a question asked meanwhile is kept.
+  useEffect(() => {
+    let cancelled = false;
+    void loadFullConversations().then((stored) => {
+      if (cancelled || !stored?.length) return;
+      setConversations((shown) => mergeConversations(shown, stored));
+      setActiveIdState((current) => current ?? chatIdFromUrl(window.location.search, stored));
+    });
+    return () => { cancelled = true; };
+  }, []);
+  // Chats kept on the server too, so logging out, clearing browser data or
+  // another device no longer loses them (platform bugs list, Bug 4, Dec 2026).
+  // `synced` is the updatedAt of each chat as the server last had it.
+  const userId = session?.user?.id ?? "";
+  const synced = useRef(new Map<string, number>());
+  useEffect(() => {
+    const token = session?.access_token;
+    if (authLoading || !token || !userId) return;
+    let cancelled = false;
+    synced.current = new Map();
+    void listKritonChats<Conversation>(token).then((server) => {
+      if (cancelled) return;
+      for (const chat of server) synced.current.set(chat.id, chat.updatedAt);
+      const mine = server.map((chat) => ({ ...chat, ownerId: userId }));
+      setConversations((shown) => mergeConversations(shown, mine));
+      setActiveIdState((current) => current ?? chatIdFromUrl(window.location.search, mine));
+    }).catch(() => {
+      // The browser's own copy still works while the server is unreachable.
+    });
+    return () => { cancelled = true; };
+  }, [authLoading, session?.access_token, userId]);
+  useEffect(() => {
+    const token = session?.access_token;
+    if (!token || !userId) return;
+    const timer = window.setTimeout(() => {
+      for (const chat of conversations) {
+        if (chat.ownerId !== userId || chat.turns.some((t) => t.loading)) continue;
+        if ((synced.current.get(chat.id) ?? -1) >= chat.updatedAt) continue;
+        synced.current.set(chat.id, chat.updatedAt);
+        void saveKritonChat(token, chat).catch(() => synced.current.delete(chat.id));
+      }
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [conversations, session?.access_token, userId]);
   const [focusMode, setFocusMode] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarPanel, setSidebarPanel] = useState<"chats" | "projects" | "sources" | null>(null);
@@ -946,6 +997,9 @@ export default function AskKritonPage() {
 
   function deleteConversation(id: string) {
     persist(conversations.filter((c) => c.id !== id));
+    synced.current.delete(id);
+    const token = session?.access_token;
+    if (token) void deleteKritonChat(token, id).catch(() => undefined);
     if (activeId === id) {
       setActiveId(null);
       // The active composer's pending selection no longer has a conversation.
@@ -991,7 +1045,7 @@ export default function AskKritonPage() {
     setConversations((prev) => {
       const next = isNew
         ? [{ id: convId, title: questions[0].slice(0, 80), turns: newTurns, createdAt: now, updatedAt: now, pinned: false, documentIds,
-            engagementId: engagementId || undefined }, ...prev]
+            engagementId: engagementId || undefined, ownerId: userId || undefined }, ...prev]
         : prev.map((c) => (c.id === convId ? { ...c, updatedAt: now, documentIds, turns: [...c.turns, ...newTurns] } : c));
       persistConversations(next);
       return next;

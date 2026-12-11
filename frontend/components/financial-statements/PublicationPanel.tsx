@@ -47,6 +47,9 @@ function Preview({ model }: { model: PublicationModel }) {
   );
 }
 
+const CHOOSE_FIRST = "Choose a report package first";
+const DISABLED = "disabled:cursor-not-allowed disabled:opacity-50";
+
 export function PublicationPanel() {
   const [list, setList] = useState<PackageSummary[]>([]);
   const [packageId, setPackageId] = useState("");
@@ -99,14 +102,16 @@ export function PublicationPanel() {
             {list.filter((p) => p.state !== "SUPERSEDED").map((p) => <option key={p.id} value={p.id}>{p.entity || "Unnamed entity"} · v{p.version}</option>)}
           </select>
         </label>
-        {/* 02 Framework and audience profile */}
+        {/* 02 Framework and audience profile. Both wait for a report package:
+            enabled-looking but dead, they read as broken (platform bugs list,
+            Bug 8, Dec 2026). */}
         <label className="block text-[11px] font-semibold text-muted">Audience
-          <select value={audience} disabled={!view} onChange={(e) => { setAudience(e.target.value); void run(() => refresh(packageId, e.target.value, scale)); }} className={`${inputClass} mt-1 text-xs`}>
+          <select value={audience} disabled={!view} title={view ? undefined : CHOOSE_FIRST} onChange={(e) => { setAudience(e.target.value); void run(() => refresh(packageId, e.target.value, scale)); }} className={`${inputClass} ${DISABLED} mt-1 text-xs`}>
             {(view?.audiences ?? [{ key: "member_accounts", title: "Annual report and financial statements" }]).map((a) => <option key={a.key} value={a.key}>{a.title}</option>)}
           </select>
         </label>
         <label className="block text-[11px] font-semibold text-muted">Scale
-          <select value={scale} disabled={!view} onChange={(e) => { setScale(e.target.value); void run(() => refresh(packageId, audience, e.target.value)); }} className={`${inputClass} mt-1 text-xs`}>
+          <select value={scale} disabled={!view} title={view ? undefined : CHOOSE_FIRST} onChange={(e) => { setScale(e.target.value); void run(() => refresh(packageId, audience, e.target.value)); }} className={`${inputClass} ${DISABLED} mt-1 text-xs`}>
             <option value="units">£</option><option value="thousands">£000</option>
           </select>
         </label>
@@ -114,7 +119,7 @@ export function PublicationPanel() {
       {error && <p role="alert" className="text-[11px] text-bad">{error}</p>}
 
       {!view ? <Panel title="Publish" subtitle="Rendering, issue and filing from the approved report model">
-        <p className="text-xs text-muted">Choose a report package.</p>
+        <p className="text-xs text-muted">{list.length ? `${CHOOSE_FIRST}.` : "No report packages yet. Assemble the statements in the Statements tab first."}</p>
       </Panel> : (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
           <div className="min-w-0 space-y-4">
