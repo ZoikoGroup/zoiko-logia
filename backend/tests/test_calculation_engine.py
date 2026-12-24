@@ -308,3 +308,47 @@ def test_scenario_round_fixes():
     assert requires_authoritative_evidence("Basic salary ₹25,000. Calculate PF and ESI contributions.")
     assert figureless_calculation_request("Calculate my tax")
     assert not figureless_calculation_request("Calculate my tax on £50,000 salary")
+
+
+def test_working_capital_answered_with_the_current_ratio():
+    # Platform review, Dec 2026: the working capital part was left out.
+    result = calculate_from_query("Current assets are £150,000 and current liabilities are £80,000. "
+                                  "Calculate the net working capital and the current ratio.")
+    assert result.status == "success"
+    assert result.formula_ids == ["working_capital", "current_ratio"]
+    assert [o.display_value for o in result.outputs] == ["£70,000.00", "1.88:1"]
+    alone = calculate_from_query("Current assets £150,000, current liabilities £80,000. What is the working capital?")
+    assert [o.display_value for o in alone.outputs] == ["£70,000.00"]
+    three = calculate_from_query("Current assets £150,000, current liabilities £80,000, inventory £40,000. "
+                                 "Calculate working capital, current ratio and quick ratio.")
+    assert [o.display_value for o in three.outputs] == ["£70,000.00", "1.88:1", "1.38:1"]
+    # The working capital ratio is the current ratio, not the amount.
+    ratio = calculate_from_query("Current assets £150,000, current liabilities £80,000. What is the working capital ratio?")
+    assert ratio.formula_ids == ["current_ratio"]
+    # A question about working capital with no figures stays with the model.
+    assert calculate_from_query("How can a company improve its working capital?").status == "not_matched"
+
+
+def test_regular_and_overtime_pay_without_asking_the_country():
+    # Platform review, Dec 2026: the country was asked before any figure.
+    from app.orchestration.clarification_requirements import clarification
+    from app.orchestration.task_contract import build_task_contract
+    query = ("An employee works 45 hours in a week at $20 per hour. Regular hours are 40 and overtime is paid "
+             "at 1.5 times. Calculate regular pay, overtime pay and gross pay.")
+    result = calculate_from_query(query)
+    assert result.status == "success"
+    assert [o.display_value for o in result.outputs] == ["$800.00", "$150.00", "$950.00"]
+    assert clarification(build_task_contract(query), task_query=query, calculator_matched=True) is None
+    half = calculate_from_query("An employee worked 48 hours at £15 an hour. Overtime is paid at time and a half "
+                                "for hours over 40. What is the gross pay?")
+    assert [o.display_value for o in half.outputs] == ["£600.00", "£180.00", "£780.00"]
+    stated = calculate_from_query("John worked 40 regular hours and 6 hours of overtime. His hourly rate is $25 and "
+                                  "overtime rate is $37.50 per hour. Calculate his total pay.")
+    assert [o.display_value for o in stated.outputs] == ["$1,000.00", "$225.00", "$1,225.00"]
+    # No overtime rate given: asked for the rate, not the country.
+    missing = calculate_from_query("An employee works 45 hours at $20 per hour with overtime after 40 hours. "
+                                   "Calculate the overtime pay.")
+    assert missing.status == "clarification_required" and "overtime rate" in missing.message
+    # Net pay needs the country's tax rules: not this calculator.
+    assert calculate_from_query("An employee works 45 hours at $20 per hour, overtime 1.5x after 40 hours. "
+                                "What is the take-home pay after tax?").status == "not_matched"

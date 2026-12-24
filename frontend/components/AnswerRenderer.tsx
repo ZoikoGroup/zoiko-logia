@@ -1149,6 +1149,22 @@ function MarkdownTable(props: ComponentPropsWithoutRef<"table">) {
   );
 }
 
+/** A cell that is a figure — "£125,000.00", "(4,200)", "1.88:1", "12.5%" —
+ * possibly bold, rather than words. */
+const FIGURE_CELL = /^[\s(+\-−–]*(?:[£$€₹]|Rs\.?|INR|USD|GBP|EUR)?\s?[\d.,]+(?:\s?(?:%|:1|x|×|cr|lakh|k|m|bn))?[)\s]*$/i;
+export function isFigureCell(children: unknown): boolean {
+  const text = (node: unknown): string =>
+    typeof node === "string" || typeof node === "number"
+      ? String(node)
+      : Array.isArray(node)
+        ? node.map(text).join("")
+        : node && typeof node === "object" && "props" in node
+          ? text((node as { props?: { children?: unknown } }).props?.children)
+          : "";
+  const value = text(children).trim();
+  return value.length > 0 && value.length <= 32 && FIGURE_CELL.test(value);
+}
+
 // Markdown element styling — theme-tokenized so it stays legible in dark mode
 // (the container it sits in, e.g. Ask Kriton's response card, is theme-aware
 // and goes dark — hardcoded dark-mode-unaware text here used to render
@@ -1179,11 +1195,19 @@ const mdComponents = {
   hr: (props: ComponentPropsWithoutRef<"hr">) => <hr className="my-6 border-line" {...props} />,
   table: (props: ComponentPropsWithoutRef<"table">) => <MarkdownTable {...props} />,
   thead: (props: ComponentPropsWithoutRef<"thead">) => <thead {...props} />,
+  // A narrow column broke figures and words mid-way ("£1,25" / "0,000",
+  // "Liabilit" / "ies"): figures stay on one line, words wrap only at spaces
+  // where they can, and the table scrolls sideways when it is too wide.
   th: (props: ComponentPropsWithoutRef<"th">) => (
-    <th className="border-b-2 border-line px-3 py-2 text-left font-semibold text-ink" {...props} />
+    <th className="min-w-[6rem] border-b-2 border-line px-3 py-2 text-left font-semibold text-ink [overflow-wrap:normal] [word-break:normal]" {...props} />
   ),
   td: (props: ComponentPropsWithoutRef<"td">) => (
-    <td className="border-b border-line px-3 py-2 align-top text-ink" {...props} />
+    <td
+      className={`border-b border-line px-3 py-2 align-top text-ink [overflow-wrap:normal] [word-break:normal] ${
+        isFigureCell(props.children) ? "whitespace-nowrap tabular-nums" : "min-w-[6rem]"
+      }`}
+      {...props}
+    />
   ),
   pre: (props: ComponentPropsWithoutRef<"pre">) => (
     <pre

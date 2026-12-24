@@ -75,6 +75,19 @@ function splitTextRuns(formula: string): { text: boolean; value: string }[] {
   return runs;
 }
 
+/** Words written straight into a formula ("Net Working Capital = Current
+ * Assets - Current Liabilities") lost their spaces in maths mode and read as
+ * "NetWorkingCapital" in slanted letters (platform review, Dec 2026). A run of
+ * two or more words is set as text; single letters and commands are maths. */
+const WORD_RUN = /(?<![\\A-Za-z])[A-Za-z]{2,}(?: +[A-Za-z]{2,})+(?![A-Za-z{])/g;
+const STYLED_GROUP = /\\(?:mathbf|mathrm|mathit|operatorname|textbf|textit|mbox|begin|end)\s*\{[^{}]*$/;
+
+function wordsAsText(math: string): string {
+  return math.replace(WORD_RUN, (words, offset: number) =>
+    STYLED_GROUP.test(math.slice(0, offset)) ? words : `\\text{${words}}`,
+  );
+}
+
 /** Make a formula KaTeX-safe: no character KaTeX cannot draw. */
 // The model sometimes doubles the backslash of a command ("\\\\text{₹}"); in
 // LaTeX "\\\\" is a line break, so the rest printed as the letters "textRs.".
@@ -87,9 +100,10 @@ export function cleanMathText(formula: string): string {
     .replace(/\*\*([^*]+)\*\*/g, "\\mathbf{$1}");
   const universal = UNIVERSAL.reduce((value, [pattern, replacement]) => value.replace(pattern, replacement), repaired);
   return splitTextRuns(universal)
-    .map(({ text, value }) =>
-      SYMBOLS.reduce((out, [symbol, inMath, inText]) => out.split(symbol).join(text ? inText : inMath), value),
-    )
+    .map(({ text, value }) => {
+      const drawn = SYMBOLS.reduce((out, [symbol, inMath, inText]) => out.split(symbol).join(text ? inText : inMath), value);
+      return text ? drawn : wordsAsText(drawn);
+    })
     .join("")
     // A bare % starts a LaTeX comment: "\mathbf{11.10 %}" dropped the closing
     // brace, the formula failed and the reader saw raw LaTeX. Always a percent.
