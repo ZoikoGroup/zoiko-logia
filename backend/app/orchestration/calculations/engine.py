@@ -1179,6 +1179,119 @@ def simple_interest(query: str) -> CalculationResult | None:
         f"Total = {_money(principal, currency)} + {_money(interest, currency)} = {_money(principal + interest, currency)}"])
 
 
+# The currency symbol is optional: "18 per hour" is a rate too.
+_AMOUNT = r"([£$€₹])?\s?(\d(?:[\d,]*\d)?(?:\.\d+)?)"
+_HOURS = r"(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b"
+_PER_HOUR = r"\s*(?:an|a|per|/)\s*(?:hour|hr)\b"
+_HOURLY_RATE = (re.compile(r"\bhourly\s+(?:rate|wage|pay)\s*(?:of|is|was|:|=)?\s*" + _AMOUNT, re.I),
+                re.compile(_AMOUNT + _PER_HOUR, re.I))
+_OVERTIME_RATE = re.compile(r"\bovertime\s+(?:pay\s+)?(?:rate\s*(?:of|is|was|:|=)?|is\s+paid\s+at|paid\s+at|at)\s*"
+                            + _AMOUNT + _PER_HOUR, re.I)
+_TOTAL_HOURS = (re.compile(r"\bwork(?:s|ed|ing)?\s+(?:a\s+total\s+of\s+)?" + _HOURS, re.I),
+                re.compile(r"\btotal\s+of\s+" + _HOURS, re.I),
+                re.compile(r"\btotal\s+hours(?:\s+worked)?\s*(?:of|is|was|were|:|=)?\s*(\d+(?:\.\d+)?)", re.I))
+_OVERTIME_HOURS = (re.compile(_HOURS + r"\s+(?:of\s+)?overtime\b", re.I),
+                   re.compile(r"\bovertime\s+hours\s*(?:of|is|was|were|:|=)?\s*(\d+(?:\.\d+)?)", re.I))
+_REGULAR_HOURS = (re.compile(r"\b(?:regular|standard|normal|basic|contracted)\s+(?:working\s+)?hours\s*"
+                             r"(?:are|is|of|were|:|=)?\s*(\d+(?:\.\d+)?)", re.I),
+                  re.compile(r"(\d+(?:\.\d+)?)\s*(?:regular|standard|normal|basic)\s+hours\b", re.I),
+                  re.compile(r"\b(\d+(?:\.\d+)?)[- ]hours?\s+(?:work(?:ing)?\s*)?week\b", re.I),
+                  re.compile(r"\b(?:over|above|beyond|after|exceeding|in\s+excess\s+of)\s+" + _HOURS, re.I),
+                  re.compile(r"\bhours\s+(?:worked\s+)?(?:over|above|beyond|after|exceeding|in\s+excess\s+of)\s+"
+                             r"(\d+(?:\.\d+)?)", re.I))
+_MULTIPLIER = re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:x|×|times)\b", re.I)
+# Net pay needs the country's tax and deductions; that is not this calculator.
+_NET_PAY_TERMS = re.compile(r"\b(?:net|take[- ]home)\s+pay\b|\b(?:income\s+)?tax\b|\bpaye\b|\bnational\s+insurance\b"
+                            r"|\bdeductions?\b|\bsocial\s+security\b|\bprovident\s+fund\b|\bminimum\s+wage\b", re.I)
+
+
+def _first_number(patterns, text: str) -> Decimal | None:
+    for pattern in patterns:
+        found = pattern.search(text)
+        if found and found.group(1):
+            return Decimal(found.group(1))
+    return None
+
+
+def asks_overtime_pay(query: str) -> bool:
+    """Regular, overtime and gross pay from hours and an hourly rate the user
+    gave: arithmetic, not a country's payroll rule."""
+    q = query or ""
+    return bool(re.search(r"\bovertime\b", q, re.I) and any(p.search(q) for p in _HOURLY_RATE)
+                and not _NET_PAY_TERMS.search(q))
+
+
+def overtime_pay(query: str) -> CalculationResult | None:
+    """"Works 45 hours at $20 per hour, overtime at 1.5 times over 40 hours."
+    Kriton asked which country before showing any figure, although the pay
+    is plain arithmetic on the user's own figures (platform review, Dec 2026)."""
+    q = query or ""
+    if not asks_overtime_pay(q) or asks_several_questions(q):
+        return None
+    if len(set(re.findall(r"[£$€₹]", q))) > 1:
+        return None
+    rate_match = next((m for p in _HOURLY_RATE for m in p.finditer(q)
+                       if not _OVERTIME_RATE.search(q[max(0, m.start() - 40):m.end()])), None)
+    if rate_match is None:
+        return None
+    currency = _CURRENCY_SYMBOLS.get(rate_match.group(1))
+    rate = _decimal(rate_match.group(2))
+    total = _first_number(_TOTAL_HOURS, q)
+    overtime = _first_number(_OVERTIME_HOURS, q)
+    regular = _first_number(_REGULAR_HOURS, q)
+    explicit_rate = _OVERTIME_RATE.search(q)
+    multiplier = None
+    if re.search(r"\btime\s+and\s+a\s+half\b", q, re.I):
+        multiplier = Decimal("1.5")
+    elif re.search(r"\bdouble\s+time\b", q, re.I):
+        multiplier = Decimal("2")
+    else:
+        multiplier = next((Decimal(m.group(1)) for m in _MULTIPLIER.finditer(q)
+                           if Decimal("1") <= Decimal(m.group(1)) <= Decimal("5")), None)
+
+    inputs = [_supplied("hourly_rate", rate, currency)]
+    if total is not None and overtime is not None:
+        regular_hours, overtime_hours = total - overtime, overtime
+    elif total is not None and regular is not None:
+        regular_hours, overtime_hours = min(total, regular), max(total - regular, Decimal(0))
+    elif overtime is not None and regular is not None:
+        regular_hours, overtime_hours = regular, overtime
+    else:
+        regular_hours = overtime_hours = None
+    for name, value in (("total_hours", total), ("regular_hours", regular), ("overtime_hours", overtime)):
+        if value is not None:
+            inputs.append(_supplied(name, value, kind="number"))
+    if multiplier is not None:
+        inputs.append(_supplied("overtime_multiplier", multiplier, kind="number"))
+    missing = []
+    if regular_hours is None:
+        missing.append("regular_hours" if regular is None else "hours_worked")
+    if explicit_rate is None and multiplier is None:
+        missing.append("overtime_rate (for example 1.5 times the hourly rate)")
+    if missing:
+        return _clarify("overtime_pay", inputs, missing)
+    if rate < 0 or regular_hours < 0 or overtime_hours < 0:
+        return None
+    if explicit_rate is not None:
+        overtime_rate = _decimal(explicit_rate.group(2))
+        rate_text = _money(overtime_rate, currency)
+    else:
+        overtime_rate = rate * multiplier
+        rate_text = f"{_money(rate, currency)} × {multiplier:f}"
+    regular_pay = regular_hours * rate
+    overtime_value = overtime_hours * overtime_rate
+    gross = regular_pay + overtime_value
+    return _success(["overtime_pay"], inputs, [
+        CalculationOutput(name="regular_pay", value=regular_pay, display_value=_money(regular_pay, currency), kind="money"),
+        CalculationOutput(name="overtime_pay", value=overtime_value, display_value=_money(overtime_value, currency), kind="money"),
+        CalculationOutput(name="gross_pay", value=gross, display_value=_money(gross, currency), kind="money"),
+    ], [
+        f"Regular pay = {regular_hours:f} hours × {_money(rate, currency)} = {_money(regular_pay, currency)}",
+        f"Overtime pay = {overtime_hours:f} hours × {rate_text} = {_money(overtime_value, currency)}",
+        f"Gross pay = {_money(regular_pay, currency)} + {_money(overtime_value, currency)} = {_money(gross, currency)}",
+    ])
+
+
 def bank_reconciliation(query: str) -> CalculationResult | None:
     """Reconcile explicitly labelled positive balances; never plug a difference."""
     if (not re.search(r'\bbank reconciliation\b', query, re.I)
@@ -1525,7 +1638,8 @@ def _calculate_from_query(query: str) -> CalculationResult:
     share = percent_of_amount(q)
     if share is not None:
         return share
-    for family in (output_vat_lines, result_change, price_margin_markup, simple_interest, two_period_current_ratio):
+    for family in (output_vat_lines, result_change, price_margin_markup, simple_interest, two_period_current_ratio,
+                   overtime_pay):
         found = family(q)
         if found is not None:
             return found
@@ -1828,25 +1942,41 @@ def _calculate_from_query(query: str) -> CalculationResult:
             f"Gross total = {_money(net.value, net.currency)} + {_money(vat_value, net.currency)} = {_money(gross_value, net.currency)}",
         ])
 
-    if re.search(r"\b(current ratio|quick ratio|acid[- ]test ratio)\b", q, re.I):
+    # Working capital on its own only with both figures given: "How can a
+    # company improve its working capital?" is a question for the model.
+    if re.search(r"\b(current ratios?|quick ratios?|acid[- ]test ratios?)\b", q, re.I) or (
+            re.search(r"\bworking capital\b", q, re.I) and _input(q, "current_assets") and _input(q, "current_liabilities")):
         assets = _input(q, "current_assets")
         liabilities = _input(q, "current_liabilities")
         inventory = _input(q, "inventory")
         prepaid = _input(q, "prepaid_expenses")
         quick = bool(re.search(r"\b(quick|acid[- ]test) ratios?\b", q, re.I))
+        # "Net working capital and current ratio": only the ratio was
+        # answered (platform review, Dec 2026). The "working capital ratio"
+        # is the current ratio itself, not the amount.
+        working = bool(re.search(r"\bworking capital\b(?!\s+ratio)", q, re.I))
         # "the current ratio and the quick ratio" / "current and quick ratios":
         # both asked, and only the quick ratio was answered.
-        current = not quick or bool(re.search(r"\bcurrent\s+(?:ratio\b|and\s+(?:the\s+)?(?:quick|acid[- ]test))", q, re.I))
-        formulas = (["current_ratio"] if current else []) + (["quick_ratio"] if quick else [])
+        current = bool(re.search(r"\bcurrent\s+(?:ratios?\b|and\s+(?:the\s+)?(?:quick|acid[- ]test))"
+                                 r"|\bworking capital ratio\b", q, re.I))
+        formulas = ((["working_capital"] if working else []) + (["current_ratio"] if current else [])
+                    + (["quick_ratio"] if quick else []))
         inputs = [item for item in (assets, liabilities, inventory, prepaid) if item]
         missing = [name for name, item in (("current_assets", assets), ("current_liabilities", liabilities)) if not item]
         if quick and not inventory:
             missing.append("inventory")
         if missing:
             return _clarify(formulas[-1], inputs, missing)
-        if liabilities.value == 0:
-            return _undefined(formulas[-1], inputs, "The ratio is undefined because current liabilities are zero.")
         outputs, steps = [], []
+        if working:
+            if not _same_currency([assets, liabilities], q):
+                return CalculationResult(matched=True, status="clarification_required", error_code="CURRENCY_MISMATCH", message=_CURRENCY_MISMATCH_MESSAGE)
+            value = assets.value - liabilities.value
+            outputs.append(CalculationOutput(name="working_capital", value=value, display_value=_money(value, assets.currency), kind="money"))
+            steps.append(f"Working capital = {_money(assets.value, assets.currency)} − {_money(liabilities.value, assets.currency)} "
+                         f"= {_money(value, assets.currency)}")
+        if (current or quick) and liabilities.value == 0:
+            return _undefined(formulas[-1], inputs, "The ratio is undefined because current liabilities are zero.")
         if current:
             value = assets.value / liabilities.value
             outputs.append(CalculationOutput(name="current_ratio", value=value, display_value=_ratio(value), kind="ratio"))

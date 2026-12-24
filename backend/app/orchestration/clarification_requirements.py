@@ -357,6 +357,13 @@ def clarification(contract, *, task_query: str, history: Sequence = (), selected
     context = f"{_user_text(history)}\n{task_query}"
     questions = []
     country = _jurisdiction_question(contract, context, selected_jurisdiction)
+    if country and calculator_matched:
+        # Regular and overtime pay from the user's own hours and rates is
+        # arithmetic: the country was asked before any figure was shown
+        # (platform review, Dec 2026).
+        from app.orchestration.calculations.engine import asks_overtime_pay
+        if asks_overtime_pay(task_query):
+            country = None
     earlier_inputs = [getattr(m, "content", "") for m in (history if input_history is None else input_history) or ()
                       if getattr(m, "role", "") == "user"]
     # The referent rule reads the whole case ("that lease" has its figures in

@@ -86,5 +86,23 @@ for (const [input, expected] of [
   }
 }
 
+// Words typed into a formula keep their spaces (platform review, Dec 2026).
+for (const [input, expected] of [
+  ["Net Working Capital = Current Assets - Current Liabilities",
+    "\\text{Net Working Capital} = \\text{Current Assets} - \\text{Current Liabilities}"],
+  ["\\frac{Net Income}{Total Assets} \\times 100", "\\frac{\\text{Net Income}}{\\text{Total Assets}} \\times 100"],
+  ["Depreciation = (Cost - Salvage) / Life", "Depreciation = (Cost - Salvage) / Life"],
+  ["\\text{Gross Profit} = a b", "\\text{Gross Profit} = a b"],
+  ["\\mathbf{Net Profit} = 5", "\\mathbf{Net Profit} = 5"],
+]) {
+  const out = cleanMathText(input);
+  if (out === expected && !katex.renderToString(out, { throwOnError: false }).includes("katex-error")) {
+    console.log(`PASS  formula words kept as text: ${JSON.stringify(input)}`);
+  } else {
+    failed += 1;
+    console.log(`FAIL  ${JSON.stringify(input)} -> ${JSON.stringify(out)}`);
+  }
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASS");
 process.exit(failed ? 1 : 0);
